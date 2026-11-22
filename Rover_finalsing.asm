@@ -1,8 +1,3 @@
-# MARS 4.5: enter settings in Run I/O, then type commands in the connected
-# Keyboard and Display MMIO Simulator. Output appears in Run I/O.
-# LF, CR and CRLF submit commands. R restores IBC; if the rover was offline, the
-# next tick's natural drain is skipped. Explicit nop delay slots support delayed
-# branching on or off.
 .data
 heading_str: .asciiz "=== ROVER POWER CONTROLLER v1.0 ===\n"
 welcome_str: .asciiz "\nRover online. Beginning telemetry.\n"
@@ -21,7 +16,9 @@ invalid_str: .asciiz "Invalid value. Enter a positive integer.\n"
 range_str: .asciiz "IBC must not exceed MBC. Try again.\n"
 
 #Marina contribution
+batteryfull: .asciiz "Error, maximum battery capacity reached! Capped to the Max.\n"
 zerobattery: .asciiz "Error, charge level equal to or less than 0. Rover is offline!\n"
+commandPrompt: .asciiz "Enter command (C/S/D/T/R/Q) \n"
 offline: .word 0
 offline_msg: .asciiz "Rover is offline. Perform a reset (R) to continue.\n"
 traverse_str: .asciiz "Traverse executed: -"
@@ -43,6 +40,9 @@ IBC: .word 5
 charge: .word 0
 # this is given by IBC when the program starts
 
+command_prompt_str: .asciiz "\nCommand (C n | S n=solar | D n=dock | S=status | Q=quit): "
+status_str: .asciiz "\nCurrent battery charge: "
+unknown_str: .asciiz "Unknown command. Try again.\n"
 goodbye_str: .asciiz "Telemetry link closed. Mission session ended.\n"
 
 command_buffer: .space 64
@@ -67,8 +67,7 @@ offline_suffix_str: .asciiz " -- ROVER OFFLINE --"
 newline_str: .asciiz "\n"
 step9_prompt_str: .asciiz "Command (C n | S n | D n | T n | R | Q): "
 line_open: .word 0
-skip_drain: .word 0
-ignore_lf: .word 0
+was_offline: .word 0
 
 .text
 .globl main
@@ -98,7 +97,6 @@ main:
     # these are the arguments that read_setting will use
 
     jal read_setting
-    nop
     # jumping to read_setting and saving the return address in ra
     # when read_setting returns, v0 contains the selected number
     sw $v0, PDR
@@ -109,7 +107,6 @@ main:
     li $a1, 15
     # passing the prompt address and the default value 15
     jal read_setting
-    nop
     sw $v0, MBC
     # storing the selected maximum capacity in memory
 
@@ -119,13 +116,11 @@ read_ibc:
     li $a1, 5
     # passing the prompt address and the default value 5
     jal read_setting
-    nop
     # v0 now contains the selected initial charge
 
     lw $t0, MBC
     # loading the accepted maximum capacity into t0
     bgt $v0, $t0, bad_ibc
-    nop
     # jumping to bad_ibc if the initial charge is greater than the capacity
 
     sw $v0, IBC
@@ -135,7 +130,6 @@ read_ibc:
     lw $t0, IBC
     sw $t0, charge
     j show_config
-    nop
     # skipping the error message and going to the accepted settings
 
 bad_ibc:
@@ -144,7 +138,6 @@ bad_ibc:
     syscall
     # printing the message that IBC must not exceed MBC
     j read_ibc
-    nop
     # asking for IBC again without asking for PDR and MBC again
 
 show_config:
@@ -186,9 +179,7 @@ show_config:
     syscall
     
     jal init_timer #step 9 qixiong
-    nop
     j command_loop
-    nop
     # Contine to command prompt
 
 exit_program:
@@ -245,7 +236,6 @@ input_again:
     li $t2, 10
     # 10 is the character code for a newline
     beq $t1, $t2, use_default
-    nop
     # if the first character is a newline, only Enter was pressed
 
     li $t3, 0
@@ -256,19 +246,15 @@ parse_loop:
     # reading the character at the current address
 
     beq $t1, $zero, invalid_input
-    nop
     # a zero byte before the newline means the input may have been cut off
     # rejecting this stops a long input from being accepted using only its start
 
     li $t2, 10
     beq $t1, $t2, parse_done
-    nop
     # a newline means all the entered characters have been checked
 
     blt $t1, 48, invalid_input
-    nop
     bgt $t1, 57, invalid_input
-    nop
     # the character codes for the digits 0 to 9 are 48 to 57
     # rejecting anything outside this range, including spaces and minus signs
 
@@ -280,16 +266,13 @@ parse_loop:
     # the largest positive signed 32-bit integer is 2147483647
     # checking before multiplying the current number by 10 and adding a digit
     bgtu $t3, $t4, invalid_input
-    nop
     # if the current number is already above this limit, another digit is too much
     # bgtu compares the register values as unsigned numbers
 
     bne $t3, $t4, accumulate
-    nop
     # if the number is below the limit, any digit from 0 to 9 is safe
     li $t5, 7
     bgtu $t1, $t5, invalid_input
-    nop
     # if the number equals 214748364, the final digit must be at most 7
 
 accumulate:
@@ -307,23 +290,19 @@ accumulate:
     addiu $t0, $t0, 1
     # moving the address forward by one byte to the next character
     j parse_loop
-    nop
     # going back to check that next character
 
 parse_done:
     blez $t3, invalid_input
-    nop
     # rejecting a result less than or equal to zero
     move $v0, $t3
     # putting the accepted number into the return-value register v0
     j read_done
-    nop
 
 use_default:
     move $v0, $s1
     # using the saved default number as the return value
     j read_done
-    nop
 
 invalid_input:
     li $v0, 4
@@ -331,7 +310,6 @@ invalid_input:
     syscall
     # printing the invalid value message
     j input_again
-    nop
     # asking for the same setting again
 
 read_done:
@@ -342,7 +320,6 @@ read_done:
     addiu $sp, $sp, 12
     # moving the stack pointer back to where it was before the procedure
     jr $ra
-    nop
     # returning to the instruction after the jal that called read_setting
     # v0 still contains the selected number for the caller to store
 
@@ -350,10 +327,19 @@ read_done:
 
 
 command_loop:
+    # Print command prompt
     #step 9 qixiong
-    # commands are now read from the MMIO keyboard, so the old blocking read was removed
     j step9_read_start
-    nop
+	li $v0, 4
+    la $a0, command_prompt_str
+    syscall
+
+    
+    # Read a command string
+    li $v0, 8
+    la $a0, command_buffer
+    li $a1, 64
+    syscall
 
     #step 9 qixiong
 step9_input_ready:    
@@ -365,73 +351,76 @@ step9_input_ready:
    #offline guard: if offline and not R or Q, reject #Marina contribution
    lw $t5, offline
    beq $t5, $zero, offline_ok #if online proceed
-    nop
    li $t2, 82
    beq $t1, $t2, offline_ok
-    nop
    li $t2, 81                #Q
    beq $t1, $t2, offline_ok
-    nop
    li $v0, 4
    la $a0, offline_msg
    syscall
    j command_loop
-    nop
    
    offline_ok:
     # C = Recharge
     li $t2, 67
     beq $t1, $t2, command_recharge
-    nop
     # C n has an argument, so its own parser checks the remaining characters
 
     #step 6 Qixiong
     li $t2, 68
     beq $t1, $t2, command_dock
-    nop
     
     #T = Traverse #Marina Contribution  
     li $t2, 84
     bne $t1, $t2, not_t
-    nop
     lb $t3, 1($t0)
     li $t2, 32
     beq $t3, $t2, command_traverse
-    nop
     j bad_command
-    nop
     
     not_t:
     # S followed by a space starts a solar command
     li $t2, 83
     bne $t1, $t2, check_single_command
-    nop
     lb $t3, 1($t0)
     li $t2, 32
     beq $t3, $t2, command_solar
-    nop
-    # a bare S has no number, so it is rejected below like any missing argument
 
 check_single_command:
     # require one command character followed by a newline
     lb $t3, 1($t0)
     li $t2, 10
-    bne $t3, $t2, bad_command
-    nop
+    bne $t3, $t2, unknown_command
 
     # Q = quit
     li $t2, 81
     beq $t1, $t2, command_quit
-    nop
-
-    # R = reset          pty part 8
+    
+    # S= reset          pty part 8
     li $t2,82
     beq $t1,$t2,command_reset
-    nop
 
-    # any other letter, or S without a number, is an invalid command
-    j bad_command
-    nop
+unknown_command:
+    # Unknown command
+    li $v0, 4
+    la $a0, invalid_command_str
+    syscall
+
+    j command_loop
+
+
+show_status:
+    # Print status message
+    li $v0, 4
+    la $a0, status_str
+    syscall
+
+    # Print current charge
+    li $v0, 1
+    lw $a0, charge
+    syscall
+
+    j command_loop
 
 
 quit_rover:
@@ -442,16 +431,9 @@ quit_rover:
 
     # Exit program
     j exit_program
-    nop
     # using the original exit instructions from roverv1_peidi.asm
 
 command_reset:                     #pty part 8
-lw $t1,offline
-lw $t2,skip_drain
-or $t1,$t1,$t2
-sw $t1,skip_drain
-# the drain is suspended while offline, so a reset from offline skips the next tick's drain
-# a reset while online is a normal command and the drain still applies afterwards
 lw $t0,IBC
 sw $t0,charge
 sw $zero,offline
@@ -461,7 +443,6 @@ la $a0,reset_str
 syscall
 
 j command_loop
-    nop
 
 # ==================================
 # Parse recharge command: C n
@@ -472,25 +453,21 @@ command_recharge:
     li $t7, 0
     # zero marks a recharge command
     j parse_command_number
-    nop
 
 
 #step 6 Qixiong
 command_dock:
     li $t7, 3
     j parse_command_number
-    nop
 
 command_solar:
     li $t7, 1
     j parse_command_number
-    nop
     # one marks a solar command
     
 command_traverse:
     li $t7, 2
     j parse_command_number
-    nop
 
 parse_command_number:
     la $t0, command_buffer
@@ -498,7 +475,6 @@ parse_command_number:
     lb $t1, 1($t0)
     li $t2, 32
     bne $t1, $t2, bad_command
-    nop
 
     # Start reading number at position 2
     addiu $t0, $t0, 2
@@ -510,28 +486,21 @@ recharge_parse_loop:
 
     # reject a full command buffer without a newline
     beq $t1, $zero, bad_command
-    nop
     li $t2, 10
     beq $t1, $t2, recharge_parse_done
-    nop
 
     # Check ASCII digit range
     blt $t1, 48, bad_command
-    nop
     bgt $t1, 57, bad_command
-    nop
 
     addiu $t1, $t1, -48
 
     # Prevent signed 32-bit integer overflow
     li $t4, 214748364
     bgtu $t3, $t4, bad_command
-    nop
     bne $t3, $t4, recharge_accumulate
-    nop
     li $t5, 7
     bgtu $t1, $t5, bad_command
-    nop
 
 recharge_accumulate:
     li $t4, 10
@@ -542,40 +511,30 @@ recharge_accumulate:
     addiu $t6, $t6, 1
     addiu $t0, $t0, 1
     j recharge_parse_loop
-    nop
 
 recharge_parse_done:
     # Require at least one digit and positive n
     beq $t6, $zero, bad_command
-    nop
     blez $t3, bad_command
-    nop
 
 #Marina contribution
     # Pass n in $a0
     move $a0, $t3
     li $t1, 2 #Marina Contribution
     beq $t7, $t1, dispatch_traverse #if t7==2 traverse 
-    nop
     #step 6 Qixiong
     li $t2, 3
     beq $t7, $t2, handle_dock
-    nop
     bne $t7, $zero, handle_solar
-    nop
     li $a1, 0
     # zero selects the recharge message
     jal recharge
-    nop
 
     j command_loop
-    nop
     
  dispatch_traverse: #Marina Contribution
  jal handle_traverse #Marina Contribution
-    nop
  j command_loop #Marina Contribution
-    nop
 
 
 # ==================================
@@ -589,10 +548,8 @@ command_quit:
 
     li $t2, 10
     beq $t1, $t2, quit_rover
-    nop
 
     j bad_command
-    nop
 
 
 # ==================================
@@ -605,7 +562,6 @@ bad_command:
     syscall
 
     j command_loop
-    nop
 
 
 # recharge
@@ -621,7 +577,6 @@ recharge:
 
     # Check if recharge exceeds capacity
     bgtu $a0, $t2, recharge_cap
-    nop
 
     addu $t0, $t0, $a0
     sw $t0, charge
@@ -630,16 +585,13 @@ recharge:
     move $t3, $a0
 
     beq $a1, $zero, print_recharge_msg
-    nop
     #step 6 Qixiong
     li $t4, 2
     beq $a1, $t4, print_dock_msg
-    nop
     li $v0, 4
     la $a0, solar_str
     syscall
     j print_amount
-    nop
 
 #step 6 Qixiong
 print_dock_msg:
@@ -647,7 +599,6 @@ print_dock_msg:
     la $a0, dock_str
     syscall
     j print_amount
-    nop
 
 print_recharge_msg:
     li $v0, 4
@@ -664,7 +615,6 @@ print_amount:
     syscall
 
     jr $ra
-    nop
 
 recharge_cap:
     sw $t1, charge
@@ -674,7 +624,6 @@ recharge_cap:
     syscall
 
     jr $ra
-    nop
 
 
 # to increase charge by twice the solar command number
@@ -687,10 +636,8 @@ handle_solar:
     li $a1, 1
     # one selects the solar message
     jal recharge
-    nop
 
     j command_loop
-    nop
 
 #Marina Contribution  
 #handle_traverse
@@ -703,12 +650,8 @@ li $t1, 3
 multu $a0, $t1
 mfhi $t4
 mflo $t2
-# 3n can need more than 32 bits, then hi is nonzero and the cost is above any charge
 bne $t4, $zero, traverse_offline
-    nop
-# comparing unsigned, so a cost equal to or above the charge leaves 0 or less
 bgeu $t2, $t0, traverse_offline
-    nop
 subu $t3, $t0, $t2
 
 sw $t3, charge
@@ -722,7 +665,6 @@ li $v0, 4
 la $a0, units_str
 syscall
 jr $ra
-    nop
 
 traverse_offline:
 sw $zero, charge
@@ -732,16 +674,13 @@ li $v0, 4
 la $a0, zerobattery
 syscall
 jr $ra
-    nop
 
 #step 6 qixiong
 handle_dock:
     	sll $a0, $a0, 1
     	li $a1, 2
     	jal recharge
-    nop
     	j command_loop
-    nop
 
 #step 9 qixiong Contribution
 # Mission clock, keyboard polling and telemetry
@@ -755,11 +694,8 @@ init_timer:
 	
 	sw $a0, last_tick_ms
 	sw $zero, elapsed_seconds
-	sw $zero, skip_drain
-	sw $zero, ignore_lf
 	
 	jr $ra
-    nop
 
 
 #step 9 qixiong
@@ -771,62 +707,27 @@ step9_read_start:
 
 #step 9 qixiong
 step9_poll:
-	# Check time on every pass, even while the keyboard stays ready.
-	# Catch up all elapsed seconds before accepting the next character.
-	li $v0, 30
-	syscall
-	lw $t1, last_tick_ms
-	subu $t2, $a0, $t1
-	li $t3, 1000
-	bltu $t2, $t3, step9_keyboard
-    nop
-	addu $t1, $t1, $t3
-	sw $t1, last_tick_ms
-	jal step9_tick
-    nop
-	j step9_poll
-    nop
-
-step9_keyboard:
 	li $t1, 0xFFFF0000
 	lw $t2, 0($t1)
 	andi $t2, $t2, 1
   	beq $t2, $zero, step9_no_key
-    nop
 
     	lw $t3, 4($t1)
     	andi $t3, $t3, 255
 
-	# Swallow only the LF immediately following a CR. Keep this flag
-	# across command dispatch and ticks until an actual character arrives.
-	lw $t4, ignore_lf
-	sw $zero, ignore_lf
-	beq $t4, $zero, step9_character
-    nop
-	li $t4, 10
-	beq $t3, $t4, step9_poll
-    nop
-
-step9_character:
-
     	li $t4, 10
     	beq $t3, $t4, step9_input_done
-    nop
 
     	li $t4, 13
-    beq $t3, $t4, step9_carriage_return
-    nop
+    	beq $t3, $t4, step9_poll
 		li $t4, 8
 		beq $t3, $t4, step9_backspace
-    nop
 		li $t4, 127
 		beq $t3, $t4, step9_backspace
-    nop
 
 		lw $t4, line_open
 
 		bne $t4, $zero, step9_store
-    nop
 		li $v0, 4
 		la $a0, step9_prompt_str
 		syscall
@@ -835,10 +736,8 @@ step9_character:
 
 step9_store:
     	bne $t5, $zero, step9_poll
-    nop
     	li $t4, 62
     	bgeu $t6, $t4, step9_too_long
-    nop
     	# Reject the whole command if another character exceeds the limit.
 
     	sb $t3, 0($t0)
@@ -850,18 +749,10 @@ step9_store:
     	syscall
 
     	j step9_poll
-    nop
-
-step9_carriage_return:
-	li $t4, 1
-	sw $t4, ignore_lf
-	j step9_input_done
-    nop
 
 #step 9 qixiong
 step9_input_done:
     	beq $t6, $zero, step9_poll
-    nop
 		li $t4, 10
     	sb $t4, 0($t0)
     	addiu $t0, $t0, 1
@@ -872,22 +763,17 @@ step9_input_done:
     	syscall
     	sw $zero, line_open
 		bne $t5, $zero, bad_command
-    nop
 	
     	j step9_input_ready
-    nop
 
 #step 9 qixiong
 step9_too_long:
     	li $t5, 1
     	j step9_poll
-    nop
 
 step9_backspace:
 	beq $t6, $zero, step9_poll
-    nop
 	bne $t5, $zero, step9_poll
-    nop
 	addiu $t0, $t0, -1
 	addiu $t6, $t6, -1
 	sb $zero, 0($t0)
@@ -901,18 +787,29 @@ step9_backspace:
 	syscall
 
 	j step9_poll
-    nop
 
 
 #step9 qixiong
 step9_no_key:
+    	li $v0, 30
+    	syscall
+    	lw $t1, last_tick_ms
+    	subu $t2, $a0, $t1
+    	li $t3, 1000
+    	bltu $t2, $t3, step9_sleep
+    	
+    	addu $t1, $t1, $t3
+    	sw $t1, last_tick_ms    # Advance by exactly one second, retaining any remaining milliseconds.
+    	
+    	jal step9_tick
+    	j step9_poll
+    	
 step9_sleep:
 	li $v0, 32
 	li $a0, 1
 	syscall
 	
 	j step9_poll
-    nop
 	
 	
 #step 9 qixiong
@@ -933,33 +830,27 @@ step9_tick:
 	
 	lw $t1, line_open
 	beq $t1, $zero, step9_check_drain
-    nop
 	li $v0, 4
 	la $a0, newline_str
 	syscall
 
 step9_check_drain:	
-	lw $t1, skip_drain
-	sw $zero, skip_drain
-	bne $t1, $zero, step9_print_telemetry
-    nop
 	lw $t1, offline
+	bne $t1, $zero, step9_offline_tick
+	lw $t1, was_offline
+	sw $zero, was_offline
 	bne $t1, $zero, step9_print_telemetry
-    nop
 	
 	lw $t1, charge
 	lw $t2, PDR
 	bgtu $t1, $t2, step9_drain
-    nop
 	j step9_natural_offline
-    nop
 
 
 step9_drain:
 	subu $t1, $t1, $t2
 	sw $t1, charge
 	j step9_print_telemetry
-    nop
 	
 step9_natural_offline:
 	sw $zero, charge
@@ -969,6 +860,11 @@ step9_natural_offline:
 	la $a0, zerobattery
 	syscall
 
+step9_offline_tick:
+	li $t1, 1
+	sw $t1, was_offline
+	
+	
 step9_print_telemetry:
 	li $v0, 4
 	la $a0, time_prefix_str
@@ -980,7 +876,6 @@ step9_print_telemetry:
 	mflo $a0
     # lo = minutes
 	jal step9_print_two_digits
-    nop
 	
 	li $v0, 4
 	la $a0, colon_str
@@ -992,7 +887,6 @@ step9_print_telemetry:
 	mfhi $a0
     # hi = seconds left over
 	jal step9_print_two_digits
-    nop
 
 	li $v0, 4
 	la $a0, telemetry_charge_str
@@ -1009,7 +903,6 @@ step9_print_telemetry:
 
 	lw $t1, offline
 	beq $t1, $zero, step9_reprint
-    nop
 	li $v0, 4
 	la $a0, offline_suffix_str
 	syscall
@@ -1036,7 +929,6 @@ step9_reprint:
 	addiu $sp, $sp, 16
 	
 	jr $ra
-    nop
 
 
 #step 9 qixiong
@@ -1045,7 +937,6 @@ step9_print_two_digits:
 	move $t4, $a0
 	li $t3, 10
 	bgeu $t4, $t3, step9_two_digits_number
-    nop
 	li $v0, 11
 	li $a0, 48
 	syscall
@@ -1055,4 +946,3 @@ step9_two_digits_number:
 	move $a0, $t4
 	syscall
 	jr $ra
-    nop

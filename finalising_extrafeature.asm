@@ -82,6 +82,11 @@ low_mode: .word 0
 half_carry: .word 0
 # keeping track of half a unit when the drain rate is odd
 
+low_set_str: .asciiz "Low battery level set to "
+low_set_mid_str: .asciiz "% of MBC ("
+low_set_end_str: .asciiz " units).\n"
+low_range_str: .asciiz "Low battery level must be between 1 and 100.\n"
+
 .text
 .globl main
 
@@ -382,6 +387,11 @@ step9_input_ready:
     #step 6 Qixiong
     li $t2, 68
     beq $t1, $t2, command_dock
+
+    # L sets the low battery percentage
+    li $t2, 76
+    # 76 is the ASCII code for the capital letter L
+    beq $t1, $t2, command_low
     
     #T = Traverse #Marina Contribution  
     li $t2, 84
@@ -485,6 +495,12 @@ command_traverse:
     li $t7, 2
     j parse_command_number
 
+command_low:
+    li $t7, 4
+    # four marks a low battery setting command
+    j parse_command_number
+    # using the same number checks as the other commands
+
 parse_command_number:
     la $t0, command_buffer
 
@@ -541,6 +557,9 @@ recharge_parse_done:
     #step 6 Qixiong
     li $t2, 3
     beq $t7, $t2, handle_dock
+    li $t2, 4
+    beq $t7, $t2, handle_low
+    # sending the selected percentage to handle_low
     bne $t7, $zero, handle_solar
     li $a1, 0
     # zero selects the recharge message
@@ -691,6 +710,66 @@ handle_dock:
     	li $a1, 2
     	jal recharge
     	j command_loop
+
+handle_low:
+    li $t1, 100
+    bgtu $a0, $t1, low_out_of_range
+    # the parser already checked that the number is positive
+    # rejecting numbers above 100 before changing the setting
+
+    sw $a0, low_level
+    # storing the selected percentage
+
+    lw $t2, MBC
+    divu $t2, $t1
+    mflo $t3
+    # t3 contains the whole number of hundreds in MBC
+    mfhi $t4
+    # t4 contains the remainder after dividing MBC by 100
+
+    multu $t3, $a0
+    mflo $t3
+    # multiplying the whole hundreds by the percentage
+    multu $t4, $a0
+    mflo $t4
+    divu $t4, $t1
+    mflo $t4
+    # calculating the percentage of the remainder, rounded down
+
+    addu $t3, $t3, $t4
+    sw $t3, low_threshold
+    # adding both parts gives MBC * percentage / 100, rounded down
+    # dividing MBC first avoids overflow when the capacity is large
+
+    li $v0, 4
+    la $a0, low_set_str
+    syscall
+
+    li $v0, 1
+    lw $a0, low_level
+    syscall
+    # printing the selected percentage
+
+    li $v0, 4
+    la $a0, low_set_mid_str
+    syscall
+
+    li $v0, 1
+    lw $a0, low_threshold
+    syscall
+    # printing the threshold in battery units
+
+    li $v0, 4
+    la $a0, low_set_end_str
+    syscall
+
+    j command_loop
+
+low_out_of_range:
+    li $v0, 4
+    la $a0, low_range_str
+    syscall
+    j command_loop
 
 #step 9 qixiong Contribution
 # Mission clock, keyboard polling and telemetry

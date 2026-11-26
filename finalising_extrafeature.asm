@@ -69,6 +69,19 @@ step9_prompt_str: .asciiz "Command (C n | S n | D n | T n | R | Q): "
 line_open: .word 0
 was_offline: .word 0
 
+low_level: .word 0
+# the percentage chosen by the user
+# zero means the low battery feature has not been enabled
+
+low_threshold: .word 0
+# the battery charge level at which low battery mode activates
+
+low_mode: .word 0
+# zero means normal mode and one means low battery mode
+
+half_carry: .word 0
+# keeping track of half a unit when the drain rate is odd
+
 .text
 .globl main
 

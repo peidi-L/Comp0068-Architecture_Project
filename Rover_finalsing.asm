@@ -704,20 +704,6 @@ step9_read_start:
 
 #step 9 qixiong
 step9_poll:
-	# Check every pass, including while the keyboard remains ready.
-	li $v0, 30
-	syscall
-	lw $t1, last_tick_ms
-	subu $t2, $a0, $t1
-	li $t3, 1000
-	bltu $t2, $t3, step9_keyboard
-	addu $t1, $t1, $t3
-	sw $t1, last_tick_ms
-	jal step9_tick
-	j step9_poll
-	# Catch up all overdue seconds before accepting the next character.
-
-step9_keyboard:
 	li $t1, 0xFFFF0000
 	lw $t2, 0($t1)
 	andi $t2, $t2, 1
@@ -773,7 +759,7 @@ step9_input_done:
     	li $a0, 10
     	syscall
     	sw $zero, line_open
-		bne $t5, $zero, bad_command
+		bne $t5, $zero, step9_long_done
 	
     	j step9_input_ready
 
@@ -781,6 +767,21 @@ step9_input_done:
 step9_too_long:
     	li $t5, 1
     	j step9_poll
+
+# an overlong line while offline gets the offline message, like any other command except R and Q
+step9_long_done:
+	lw $t1, offline
+	beq $t1, $zero, bad_command
+	la $t0, command_buffer
+	lb $t1, 0($t0)
+	li $t2, 82
+	beq $t1, $t2, bad_command
+	li $t2, 81
+	beq $t1, $t2, bad_command
+	li $v0, 4
+	la $a0, offline_msg
+	syscall
+	j command_loop
 
 step9_backspace:
 	beq $t6, $zero, step9_poll
@@ -802,6 +803,19 @@ step9_backspace:
 
 #step9 qixiong
 step9_no_key:
+    	li $v0, 30
+    	syscall
+    	lw $t1, last_tick_ms
+    	subu $t2, $a0, $t1
+    	li $t3, 1000
+    	bltu $t2, $t3, step9_sleep
+    	
+    	addu $t1, $t1, $t3
+    	sw $t1, last_tick_ms    # Advance by exactly one second, retaining any remaining milliseconds.
+    	
+    	jal step9_tick
+    	j step9_poll
+    	
 step9_sleep:
 	li $v0, 32
 	li $a0, 1

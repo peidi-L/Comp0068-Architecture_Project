@@ -450,9 +450,6 @@ syscall
 
 j command_loop
 
-# ==================================
-# Parse recharge command: C n
-# ==================================
 
 command_recharge:
     # Expected format: C followed by space and n
@@ -543,9 +540,6 @@ recharge_parse_done:
  j command_loop #Marina Contribution
 
 
-# ==================================
-# Quit command
-# ==================================
 
 command_quit:
     # Q must be followed by a newline
@@ -558,9 +552,6 @@ command_quit:
     j bad_command
 
 
-# ==================================
-# Invalid command
-# ==================================
 
 bad_command:
     li $v0, 4

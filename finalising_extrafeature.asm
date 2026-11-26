@@ -86,6 +86,8 @@ low_set_str: .asciiz "Low battery level set to "
 low_set_mid_str: .asciiz "% of MBC ("
 low_set_end_str: .asciiz " units).\n"
 low_range_str: .asciiz "Low battery level must be between 1 and 100.\n"
+low_on_str: .asciiz "Low battery mode ON.\n"
+low_off_str: .asciiz "Low battery mode OFF.\n"
 
 .text
 .globl main
@@ -345,6 +347,9 @@ read_done:
 
 
 command_loop:
+    jal check_low_mode
+    # checking the mode after a command changes the charge or threshold
+
     # Print command prompt
     #step 9 qixiong
     j step9_read_start
@@ -466,6 +471,8 @@ sw $t1,was_offline
 lw $t0,IBC
 sw $t0,charge
 sw $zero,offline
+sw $zero,half_carry
+# starting the half drain calculation again after a reset
 
 li $v0,4
 la $a0,reset_str
@@ -771,6 +778,53 @@ low_out_of_range:
     syscall
     j command_loop
 
+check_low_mode:
+    lw $t1, low_level
+    beq $t1, $zero, low_check_done
+    # returning if the user has not enabled the feature with L n
+
+    lw $t1, offline
+    bne $t1, $zero, low_check_done
+    # the offline rover does not switch modes or print mode messages
+
+    lw $t1, charge
+    lw $t2, low_threshold
+    lw $t3, low_mode
+    bgtu $t1, $t2, low_should_be_off
+    # charge above the threshold means normal mode
+    # charge equal to or below the threshold means low battery mode
+
+    bne $t3, $zero, low_check_done
+    # returning if low battery mode is already on
+
+    li $t3, 1
+    sw $t3, low_mode
+    sw $zero, half_carry
+    # switching the mode on and clearing any saved half unit
+
+    li $v0, 4
+    la $a0, low_on_str
+    syscall
+    jr $ra
+    # returning to the instruction after jal check_low_mode
+
+low_should_be_off:
+    beq $t3, $zero, low_check_done
+    # returning if normal mode is already selected
+
+    sw $zero, low_mode
+    sw $zero, half_carry
+    # switching the mode off and clearing any saved half unit
+
+    li $v0, 4
+    la $a0, low_off_str
+    syscall
+
+low_check_done:
+    jr $ra
+    # only t1, t2 and t3 are used for the mode checks
+    # t0, t5 and t6 are kept so any command being typed is preserved
+
 #step 9 qixiong Contribution
 # Mission clock, keyboard polling and telemetry
 # Assemble first then open Tools-> Keyboard and Display MMIO Simulator,then click run
@@ -947,6 +1001,24 @@ step9_check_drain:
 	
 	lw $t1, charge
 	lw $t2, PDR
+    lw $t3, low_mode
+    beq $t3, $zero, step9_compare_drain
+    # keeping the full drain rate when low battery mode is off
+
+    lw $t3, half_carry
+    addu $t2, $t2, $t3
+    # adding any half unit saved from the previous low battery tick
+    # addu does not trap if the sum exceeds the signed integer limit
+
+    andi $t3, $t2, 1
+    sw $t3, half_carry
+    # saving one if the sum is odd, otherwise saving zero
+
+    srl $t2, $t2, 1
+    # dividing the sum by two to get this tick's whole unit drain
+    # an odd PDR alternates between rounding down and rounding up
+
+step9_compare_drain:
 	bgtu $t1, $t2, step9_drain
 	j step9_natural_offline
 
@@ -954,6 +1026,8 @@ step9_check_drain:
 step9_drain:
 	subu $t1, $t1, $t2
 	sw $t1, charge
+    jal check_low_mode
+    # checking whether the drain has brought the charge to the threshold
 	j step9_print_telemetry
 	
 step9_natural_offline:

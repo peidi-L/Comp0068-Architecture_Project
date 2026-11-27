@@ -1,3 +1,8 @@
+# assemble this file on its own in MARS with delayed branching off
+# open Tools > Keyboard and Display MMIO Simulator and connect to MIPS before Run
+# enter the starting settings in Run I/O
+# enter rover commands in the MMIO tool's Keyboard area
+
 .data
 heading_str: .asciiz "=== ROVER POWER CONTROLLER v1.0 ===\n"
 welcome_str: .asciiz "\nRover online. Beginning telemetry.\n"
@@ -43,7 +48,7 @@ charge: .word 0
 command_prompt_str: .asciiz "\nCommand (C n | S n=solar | D n=dock | S=status | Q=quit): "
 status_str: .asciiz "\nCurrent battery charge: "
 unknown_str: .asciiz "Unknown command. Try again.\n"
-goodbye_str: .asciiz "Telemetry link closed. Mission session ended.\n"
+goodbye_str: .asciiz "Telemetry link closed. Mission session ended."
 
 command_buffer: .space 64
 
@@ -63,7 +68,7 @@ time_prefix_str: .asciiz "[t="
 colon_str: .asciiz ":"
 telemetry_charge_str: .asciiz "] Charge: "
 slash_str: .asciiz "/"
-offline_suffix_str: .asciiz " -- ROVER OFFLINE --"
+offline_suffix_str: .asciiz "  -- ROVER OFFLINE --"
 newline_str: .asciiz "\n"
 step9_prompt_str: .asciiz "Command (C n | S n | D n | T n | R | Q): "
 line_open: .word 0
@@ -881,7 +886,7 @@ step9_poll:
     	beq $t3, $t4, step9_input_done
 
     	li $t4, 13
-    	beq $t3, $t4, step9_poll
+    beq $t3, $t4, step9_no_key
 		li $t4, 8
 		beq $t3, $t4, step9_backspace
 		li $t4, 127
@@ -897,7 +902,7 @@ step9_poll:
 		sw $t4, line_open
 
 step9_store:
-    	bne $t5, $zero, step9_poll
+    bne $t5, $zero, step9_no_key
     	li $t4, 62
     	bgeu $t6, $t4, step9_too_long
     	# Reject the whole command if another character exceeds the limit.
@@ -910,11 +915,11 @@ step9_store:
     	move $a0, $t3
     	syscall
 
-    	j step9_poll
+    j step9_no_key
 
 #step 9 qixiong
 step9_input_done:
-    	beq $t6, $zero, step9_poll
+    beq $t6, $zero, step9_no_key
 		li $t4, 10
     	sb $t4, 0($t0)
     	addiu $t0, $t0, 1
@@ -931,7 +936,7 @@ step9_input_done:
 #step 9 qixiong
 step9_too_long:
     	li $t5, 1
-    	j step9_poll
+    j step9_no_key
 
 step9_long_done:
 	lw $t1, offline
@@ -948,8 +953,8 @@ step9_long_done:
 	j command_loop
 
 step9_backspace:
-	beq $t6, $zero, step9_poll
-	bne $t5, $zero, step9_poll
+	beq $t6, $zero, step9_no_key
+	bne $t5, $zero, step9_no_key
 	addiu $t0, $t0, -1
 	addiu $t6, $t6, -1
 	sb $zero, 0($t0)
@@ -962,7 +967,7 @@ step9_backspace:
 	la $a0, command_buffer
 	syscall
 
-	j step9_poll
+	j step9_no_key
 
 
 #step9 qixiong

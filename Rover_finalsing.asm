@@ -28,9 +28,7 @@ invalid_str: .asciiz "Invalid value. Enter a positive integer.\n"
 range_str: .asciiz "IBC must not exceed MBC. Try again.\n"
 
 #Marina contribution
-batteryfull: .asciiz "Error, maximum battery capacity reached! Capped to the Max.\n"
 zerobattery: .asciiz "Error, charge level equal to or less than 0. Rover is offline!\n"
-commandPrompt: .asciiz "Enter command (C/S/D/T/R/Q) \n"
 offline: .word 0
 offline_msg: .asciiz "Rover is offline. Perform a reset (R) to continue.\n"
 traverse_str: .asciiz "Traverse executed: -"
@@ -52,9 +50,6 @@ IBC: .word 5
 charge: .word 0
 # this is given by IBC when the program starts
 
-command_prompt_str: .asciiz "\nCommand (C n | S n=solar | D n=dock | S=status | Q=quit): "
-status_str: .asciiz "\nCurrent battery charge: "
-unknown_str: .asciiz "Unknown command. Try again.\n"
 goodbye_str: .asciiz "Telemetry link closed. Mission session ended."
 
 command_buffer: .space 64
@@ -367,41 +362,27 @@ read_done:
 command_loop:
     jal check_low_mode
     # checking the mode after a command changes the charge or threshold
-
-    # Print command prompt
     #step 9 qixiong
     j step9_read_start
-	li $v0, 4
-    la $a0, command_prompt_str
-    syscall
 
-    
-    # Read a command string
-    li $v0, 8
-    la $a0, command_buffer
-    li $a1, 64
-    syscall
-
-    #step 9 qixiong
-step9_input_ready:    
-    # Read the first character
+step9_input_ready:
     la $t0, command_buffer
     lb $t1, 0($t0)
-    
-    
-   #offline guard: if offline and not R or Q, reject #Marina contribution
-   lw $t5, offline
-   beq $t5, $zero, offline_ok #if online proceed
-   li $t2, 82
-   beq $t1, $t2, offline_ok
-   li $t2, 81                #Q
-   beq $t1, $t2, offline_ok
-   li $v0, 4
-   la $a0, offline_msg
-   syscall
-   j command_loop
-   
-   offline_ok:
+
+    # R and Q must be followed immediately by a newline.
+    lb $t3, 1($t0)
+    li $t2, 10
+    bne $t3, $t2, check_online_command
+    li $t2, 82
+    beq $t1, $t2, command_reset
+    li $t2, 81
+    beq $t1, $t2, quit_rover
+
+check_online_command:
+    # All other input is rejected while offline. #Marina contribution
+    lw $t5, offline
+    bne $t5, $zero, offline_command
+
     # C = Recharge
     li $t2, 67
     beq $t1, $t2, command_recharge
@@ -424,49 +405,14 @@ step9_input_ready:
     beq $t3, $t2, command_traverse
     j bad_command
     
-    not_t:
+not_t:
     # S followed by a space starts a solar command
     li $t2, 83
-    bne $t1, $t2, check_single_command
+    bne $t1, $t2, bad_command
     lb $t3, 1($t0)
     li $t2, 32
     beq $t3, $t2, command_solar
-
-check_single_command:
-    # require one command character followed by a newline
-    lb $t3, 1($t0)
-    li $t2, 10
-    bne $t3, $t2, unknown_command
-
-    # Q = quit
-    li $t2, 81
-    beq $t1, $t2, command_quit
-    
-    # R= reset          pty part 8
-    li $t2,82
-    beq $t1,$t2,command_reset
-
-unknown_command:
-    # Unknown command
-    li $v0, 4
-    la $a0, invalid_command_str
-    syscall
-
-    j command_loop
-
-
-show_status:
-    # Print status message
-    li $v0, 4
-    la $a0, status_str
-    syscall
-
-    # Print current charge
-    li $v0, 1
-    lw $a0, charge
-    syscall
-
-    j command_loop
+    j bad_command
 
 
 quit_rover:
@@ -596,23 +542,18 @@ recharge_parse_done:
 
 
 
-command_quit:
-    # Q must be followed by a newline
-    la $t0, command_buffer
-    lb $t1, 1($t0)
-
-    li $t2, 10
-    beq $t1, $t2, quit_rover
-
-    j bad_command
-
-
-
 bad_command:
+    lw $t1, offline
+    bne $t1, $zero, offline_command
     li $v0, 4
     la $a0, invalid_command_str
     syscall
+    j command_loop
 
+offline_command:
+    li $v0, 4
+    la $a0, offline_msg
+    syscall
     j command_loop
 
 
@@ -941,7 +882,7 @@ step9_input_done:
     	li $a0, 10
     	syscall
     	sw $zero, line_open
-		bne $t5, $zero, step9_long_done
+		bne $t5, $zero, bad_command
 	
     	j step9_input_ready
 
@@ -949,20 +890,6 @@ step9_input_done:
 step9_too_long:
     	li $t5, 1
     j step9_no_key
-
-step9_long_done:
-	lw $t1, offline
-	beq $t1, $zero, bad_command
-	la $t0, command_buffer
-	lb $t1, 0($t0)
-	li $t2, 82
-	beq $t1, $t2, bad_command
-	li $t2, 81
-	beq $t1, $t2, bad_command
-	li $v0, 4
-	la $a0, offline_msg
-	syscall
-	j command_loop
 
 step9_backspace:
 	beq $t6, $zero, step9_no_key

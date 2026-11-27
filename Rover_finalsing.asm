@@ -1,5 +1,17 @@
+# assemble this file on its own in MARS with delayed branching off
+# open Tools > Keyboard and Display MMIO Simulator and connect to MIPS before Run
+# enter the starting settings in Run I/O
+# enter rover commands in the MMIO tool's Keyboard area
+#
+# optional low battery mode instructions
+# While the rover is online, type L n in the keyboard simulator and press Enter.
+# Use a whole number from 1 to 100 for n.
+# Low battery mode turns on when the charge is at or below n% of maximum capacity.
+# Type L 100 to turn it on immediately. Leave it disabled by skipping the L command.
+
 .data
 heading_str: .asciiz "=== ROVER POWER CONTROLLER v1.0 ===\n"
+low_battery_help_str: .asciiz "\nWhile the rover is online, type L n in the keyboard simulator and press Enter.\nUse a whole number from 1 to 100 for n. Low battery mode turns on when the charge is at or below n% of maximum capacity.\nType L 100 to turn it on immediately. Leave it disabled by skipping the L command.\n\n"
 welcome_str: .asciiz "\nRover online. Beginning telemetry.\n"
 charge_str: .asciiz ", IBC = "
 maxcharge_str: .asciiz ", MBC = "
@@ -16,9 +28,7 @@ invalid_str: .asciiz "Invalid value. Enter a positive integer.\n"
 range_str: .asciiz "IBC must not exceed MBC. Try again.\n"
 
 #Marina contribution
-batteryfull: .asciiz "Error, maximum battery capacity reached! Capped to the Max.\n"
 zerobattery: .asciiz "Error, charge level equal to or less than 0. Rover is offline!\n"
-commandPrompt: .asciiz "Enter command (C/S/D/T/R/Q) \n"
 offline: .word 0
 offline_msg: .asciiz "Rover is offline. Perform a reset (R) to continue.\n"
 traverse_str: .asciiz "Traverse executed: -"
@@ -40,10 +50,7 @@ IBC: .word 5
 charge: .word 0
 # this is given by IBC when the program starts
 
-command_prompt_str: .asciiz "\nCommand (C n | S n=solar | D n=dock | S=status | Q=quit): "
-status_str: .asciiz "\nCurrent battery charge: "
-unknown_str: .asciiz "Unknown command. Try again.\n"
-goodbye_str: .asciiz "Telemetry link closed. Mission session ended.\n"
+goodbye_str: .asciiz "Telemetry link closed. Mission session ended."
 
 command_buffer: .space 64
 
@@ -63,11 +70,32 @@ time_prefix_str: .asciiz "[t="
 colon_str: .asciiz ":"
 telemetry_charge_str: .asciiz "] Charge: "
 slash_str: .asciiz "/"
-offline_suffix_str: .asciiz " -- ROVER OFFLINE --"
+offline_suffix_str: .asciiz "  -- ROVER OFFLINE --"
 newline_str: .asciiz "\n"
 step9_prompt_str: .asciiz "Command (C n | S n | D n | T n | R | Q): "
 line_open: .word 0
 was_offline: .word 0
+
+low_level: .word 0
+# the percentage chosen by the user
+# zero means the low battery feature has not been enabled
+
+low_threshold: .word 0
+# the battery charge level at which low battery mode activates
+
+low_mode: .word 0
+# zero means normal mode and one means low battery mode
+
+half_carry: .word 0
+# keeping track of half a unit when the drain rate is odd
+
+low_set_str: .asciiz "Low battery level set to "
+low_set_mid_str: .asciiz "% of MBC ("
+low_set_end_str: .asciiz " units).\n"
+low_range_str: .asciiz "Low battery level must be between 1 and 100.\n"
+low_on_str: .asciiz "Low battery mode ON.\n"
+low_off_str: .asciiz "Low battery mode OFF.\n"
+low_suffix_str: .asciiz " -- LOW POWER --"
 
 .text
 .globl main
@@ -88,6 +116,11 @@ main:
     # executing the MARS service four
     # printing the string whose address is in a0
 
+
+    # Print the optional low battery mode instructions before setup.
+    li $v0, 4
+    la $a0, low_battery_help_str
+    syscall
 
     # to read the power drain rate
     la $a0, drain_prompt_str
@@ -180,7 +213,7 @@ show_config:
     
     jal init_timer #step 9 qixiong
     j command_loop
-    # Contine to command prompt
+    # continue to command prompt
 
 exit_program:
     # to exit
@@ -327,40 +360,29 @@ read_done:
 
 
 command_loop:
-    # Print command prompt
+    jal check_low_mode
+    # checking the mode after a command changes the charge or threshold
     #step 9 qixiong
     j step9_read_start
-	li $v0, 4
-    la $a0, command_prompt_str
-    syscall
 
-    
-    # Read a command string
-    li $v0, 8
-    la $a0, command_buffer
-    li $a1, 64
-    syscall
-
-    #step 9 qixiong
-step9_input_ready:    
-    # Read the first character
+step9_input_ready:
     la $t0, command_buffer
     lb $t1, 0($t0)
-    
-    
-   #offline guard: if offline and not R or Q, reject #Marina contribution
-   lw $t5, offline
-   beq $t5, $zero, offline_ok #if online proceed
-   li $t2, 82
-   beq $t1, $t2, offline_ok
-   li $t2, 81                #Q
-   beq $t1, $t2, offline_ok
-   li $v0, 4
-   la $a0, offline_msg
-   syscall
-   j command_loop
-   
-   offline_ok:
+
+    # R and Q must be followed immediately by a newline.
+    lb $t3, 1($t0)
+    li $t2, 10
+    bne $t3, $t2, check_online_command
+    li $t2, 82
+    beq $t1, $t2, command_reset
+    li $t2, 81
+    beq $t1, $t2, quit_rover
+
+check_online_command:
+    # All other input is rejected while offline. #Marina contribution
+    lw $t5, offline
+    bne $t5, $zero, offline_command
+
     # C = Recharge
     li $t2, 67
     beq $t1, $t2, command_recharge
@@ -369,6 +391,11 @@ step9_input_ready:
     #step 6 Qixiong
     li $t2, 68
     beq $t1, $t2, command_dock
+
+    # L sets the low battery percentage
+    li $t2, 76
+    # 76 is the ASCII code for the capital letter L
+    beq $t1, $t2, command_low
     
     #T = Traverse #Marina Contribution  
     li $t2, 84
@@ -378,49 +405,14 @@ step9_input_ready:
     beq $t3, $t2, command_traverse
     j bad_command
     
-    not_t:
+not_t:
     # S followed by a space starts a solar command
     li $t2, 83
-    bne $t1, $t2, check_single_command
+    bne $t1, $t2, bad_command
     lb $t3, 1($t0)
     li $t2, 32
     beq $t3, $t2, command_solar
-
-check_single_command:
-    # require one command character followed by a newline
-    lb $t3, 1($t0)
-    li $t2, 10
-    bne $t3, $t2, unknown_command
-
-    # Q = quit
-    li $t2, 81
-    beq $t1, $t2, command_quit
-    
-    # S= reset          pty part 8
-    li $t2,82
-    beq $t1,$t2,command_reset
-
-unknown_command:
-    # Unknown command
-    li $v0, 4
-    la $a0, invalid_command_str
-    syscall
-
-    j command_loop
-
-
-show_status:
-    # Print status message
-    li $v0, 4
-    la $a0, status_str
-    syscall
-
-    # Print current charge
-    li $v0, 1
-    lw $a0, charge
-    syscall
-
-    j command_loop
+    j bad_command
 
 
 quit_rover:
@@ -438,11 +430,11 @@ lw $t1,offline
 lw $t2,was_offline
 or $t1,$t1,$t2
 sw $t1,was_offline
-# An offline reset skips the next drain, even before an offline tick occurred.
-# Preserve a pending exemption through repeated resets; online R adds none.
 lw $t0,IBC
 sw $t0,charge
 sw $zero,offline
+sw $zero,half_carry
+# starting the half drain calculation again after a reset
 
 li $v0,4
 la $a0,reset_str
@@ -471,6 +463,12 @@ command_solar:
 command_traverse:
     li $t7, 2
     j parse_command_number
+
+command_low:
+    li $t7, 4
+    # four marks a low battery setting command
+    j parse_command_number
+    # using the same number checks as the other commands
 
 parse_command_number:
     la $t0, command_buffer
@@ -528,6 +526,9 @@ recharge_parse_done:
     #step 6 Qixiong
     li $t2, 3
     beq $t7, $t2, handle_dock
+    li $t2, 4
+    beq $t7, $t2, handle_low
+    # sending the selected percentage to handle_low
     bne $t7, $zero, handle_solar
     li $a1, 0
     # zero selects the recharge message
@@ -541,23 +542,18 @@ recharge_parse_done:
 
 
 
-command_quit:
-    # Q must be followed by a newline
-    la $t0, command_buffer
-    lb $t1, 1($t0)
-
-    li $t2, 10
-    beq $t1, $t2, quit_rover
-
-    j bad_command
-
-
-
 bad_command:
+    lw $t1, offline
+    bne $t1, $zero, offline_command
     li $v0, 4
     la $a0, invalid_command_str
     syscall
+    j command_loop
 
+offline_command:
+    li $v0, 4
+    la $a0, offline_msg
+    syscall
     j command_loop
 
 
@@ -679,6 +675,133 @@ handle_dock:
     	jal recharge
     	j command_loop
 
+handle_low:
+    sltiu $t1, $a0, 101
+    beq $t1, $zero, low_out_of_range
+    # the number parser rejects zero and negative values
+    # this check sets the upper limit at 100
+
+    sw $a0, low_level
+    move $a1, $a0
+    lw $a0, MBC
+    jal scale_percent
+    sw $v0, low_threshold
+    # passing the capacity and percentage to scale_percent
+    # saving its whole number result as the threshold
+
+    li $v0, 4
+    la $a0, low_set_str
+    syscall
+
+    li $v0, 1
+    lw $a0, low_level
+    syscall
+    # printing the selected percentage
+
+    li $v0, 4
+    la $a0, low_set_mid_str
+    syscall
+
+    li $v0, 1
+    lw $a0, low_threshold
+    syscall
+    # printing the threshold in battery units
+
+    li $v0, 4
+    la $a0, low_set_end_str
+    syscall
+
+    j command_loop
+
+scale_percent:
+    # a0 is the capacity and a1 is a percentage from 1 to 100
+    # v0 returns capacity * percentage / 100, rounded down
+    multu $a0, $a1
+    mfhi $t1
+    mflo $t2
+    # keeping both halves of the product instead of losing its upper bits
+    # the upper half is below 100 for the accepted input range
+
+    move $v0, $zero
+    li $t3, 32
+    # the upper half starts the remainder
+    # dividing the lower half one binary digit at a time
+
+percent_divide:
+    srl $t4, $t2, 31
+    sll $t2, $t2, 1
+    sll $t1, $t1, 1
+    or $t1, $t1, $t4
+    # bringing the next digit of the product into the remainder
+
+    sll $v0, $v0, 1
+    sltiu $t4, $t1, 100
+    bne $t4, $zero, percent_next_bit
+    addiu $t1, $t1, -100
+    ori $v0, $v0, 1
+    # subtracting 100 when it fits and putting one into the answer
+    # otherwise the new answer digit stays zero
+
+percent_next_bit:
+    addiu $t3, $t3, -1
+    bne $t3, $zero, percent_divide
+    jr $ra
+
+low_out_of_range:
+    li $v0, 4
+    la $a0, low_range_str
+    syscall
+    j command_loop
+
+check_low_mode:
+    lw $t1, low_level
+    beq $t1, $zero, low_check_done
+    lw $t2, offline
+    bne $t2, $zero, low_check_done
+    # checking the mode only when it is enabled and the rover is online
+
+    lw $t1, charge
+    lw $t2, low_threshold
+    sltu $t3, $t2, $t1
+    xori $t3, $t3, 1
+    # sltu gives one when the charge is above the threshold
+    # flipping that bit gives the required low mode value
+
+    lw $t4, low_mode
+    beq $t3, $t4, low_check_done
+    sw $t3, low_mode
+    sw $zero, half_carry
+    # saving a changed mode and starting its drain phase at zero
+    # an unchanged mode returns without printing anything
+
+    la $a0, low_off_str
+    beq $t3, $zero, low_print_change
+    la $a0, low_on_str
+    # selecting the message from the new mode value
+
+low_print_change:
+    li $v0, 4
+    syscall
+
+low_check_done:
+    jr $ra
+    # t1 to t4, a0 and v0 may change
+    # keeping t0, t5 and t6 for the command being typed
+
+print_low_tag:
+    lw $t1, offline
+    bne $t1, $zero, low_tag_done
+    lw $t1, low_mode
+    beq $t1, $zero, low_tag_done
+    # an offline or normal mode line does not need this tag
+
+    la $a0, low_suffix_str
+    li $v0, 4
+    syscall
+
+low_tag_done:
+    jr $ra
+
 #step 9 qixiong Contribution
 # Mission clock, keyboard polling and telemetry
 # Assemble first then open Tools-> Keyboard and Display MMIO Simulator,then click run
@@ -716,7 +839,7 @@ step9_poll:
     	beq $t3, $t4, step9_input_done
 
     	li $t4, 13
-    	beq $t3, $t4, step9_poll
+    beq $t3, $t4, step9_no_key
 		li $t4, 8
 		beq $t3, $t4, step9_backspace
 		li $t4, 127
@@ -732,7 +855,7 @@ step9_poll:
 		sw $t4, line_open
 
 step9_store:
-    	bne $t5, $zero, step9_poll
+    bne $t5, $zero, step9_no_key
     	li $t4, 62
     	bgeu $t6, $t4, step9_too_long
     	# Reject the whole command if another character exceeds the limit.
@@ -745,11 +868,11 @@ step9_store:
     	move $a0, $t3
     	syscall
 
-    	j step9_poll
+    j step9_no_key
 
 #step 9 qixiong
 step9_input_done:
-    	beq $t6, $zero, step9_poll
+    beq $t6, $zero, step9_no_key
 		li $t4, 10
     	sb $t4, 0($t0)
     	addiu $t0, $t0, 1
@@ -759,33 +882,18 @@ step9_input_done:
     	li $a0, 10
     	syscall
     	sw $zero, line_open
-		bne $t5, $zero, step9_long_done
+		bne $t5, $zero, bad_command
 	
     	j step9_input_ready
 
 #step 9 qixiong
 step9_too_long:
     	li $t5, 1
-    	j step9_poll
-
-# an overlong line while offline gets the offline message, like any other command except R and Q
-step9_long_done:
-	lw $t1, offline
-	beq $t1, $zero, bad_command
-	la $t0, command_buffer
-	lb $t1, 0($t0)
-	li $t2, 82
-	beq $t1, $t2, bad_command
-	li $t2, 81
-	beq $t1, $t2, bad_command
-	li $v0, 4
-	la $a0, offline_msg
-	syscall
-	j command_loop
+    j step9_no_key
 
 step9_backspace:
-	beq $t6, $zero, step9_poll
-	bne $t5, $zero, step9_poll
+	beq $t6, $zero, step9_no_key
+	bne $t5, $zero, step9_no_key
 	addiu $t0, $t0, -1
 	addiu $t6, $t6, -1
 	sb $zero, 0($t0)
@@ -798,7 +906,7 @@ step9_backspace:
 	la $a0, command_buffer
 	syscall
 
-	j step9_poll
+	j step9_no_key
 
 
 #step9 qixiong
@@ -855,6 +963,26 @@ step9_check_drain:
 	
 	lw $t1, charge
 	lw $t2, PDR
+    lw $t3, low_mode
+    beq $t3, $zero, step9_compare_drain
+    # normal mode uses the full PDR already in t2
+
+    andi $t3, $t2, 1
+    srl $t2, $t2, 1
+    # t3 says whether PDR is odd
+    # t2 starts with the whole number part of half PDR
+
+    lw $t4, half_carry
+    and $t4, $t4, $t3
+    addu $t2, $t2, $t4
+    # an odd PDR adds one extra unit on every second low mode tick
+    # an even PDR always uses the whole number half without an extra unit
+
+    xor $t4, $t4, $t3
+    sw $t4, half_carry
+    # toggling the phase for an odd PDR and keeping it zero for an even PDR
+
+step9_compare_drain:
 	bgtu $t1, $t2, step9_drain
 	j step9_natural_offline
 
@@ -862,6 +990,8 @@ step9_check_drain:
 step9_drain:
 	subu $t1, $t1, $t2
 	sw $t1, charge
+    jal check_low_mode
+    # checking whether the drain has brought the charge to the threshold
 	j step9_print_telemetry
 	
 step9_natural_offline:
@@ -912,6 +1042,9 @@ step9_print_telemetry:
 	li $v0, 1
 	lw $a0, MBC
  	syscall
+
+    jal print_low_tag
+    # printing any low power tag before the existing offline check
 
 	lw $t1, offline
 	beq $t1, $zero, step9_reprint

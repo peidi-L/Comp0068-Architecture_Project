@@ -88,6 +88,7 @@ low_set_end_str: .asciiz " units).\n"
 low_range_str: .asciiz "Low battery level must be between 1 and 100.\n"
 low_on_str: .asciiz "Low battery mode ON.\n"
 low_off_str: .asciiz "Low battery mode OFF.\n"
+low_suffix_str: .asciiz " -- LOW POWER --"
 
 .text
 .globl main
@@ -200,7 +201,7 @@ show_config:
     
     jal init_timer #step 9 qixiong
     j command_loop
-    # Contine to command prompt
+    # continue to command prompt
 
 exit_program:
     # to exit
@@ -424,7 +425,7 @@ check_single_command:
     li $t2, 81
     beq $t1, $t2, command_quit
     
-    # S= reset          pty part 8
+    # R= reset          pty part 8
     li $t2,82
     beq $t1,$t2,command_reset
 
@@ -466,8 +467,6 @@ lw $t1,offline
 lw $t2,was_offline
 or $t1,$t1,$t2
 sw $t1,was_offline
-# An offline reset skips the next drain, even before an offline tick occurred.
-# Preserve a pending exemption through repeated resets; online R adds none.
 lw $t0,IBC
 sw $t0,charge
 sw $zero,offline
@@ -914,7 +913,6 @@ step9_too_long:
     	li $t5, 1
     	j step9_poll
 
-# an overlong line while offline gets the offline message, like any other command except R and Q
 step9_long_done:
 	lw $t1, offline
 	beq $t1, $zero, bad_command
@@ -1079,6 +1077,20 @@ step9_print_telemetry:
 	lw $a0, MBC
  	syscall
 
+    lw $t1, offline
+    bne $t1, $zero, step9_check_offline_suffix
+    # skipping the low power tag while the rover is offline
+
+    lw $t1, low_mode
+    beq $t1, $zero, step9_check_offline_suffix
+    # only showing the tag when low battery mode is on
+
+    li $v0, 4
+    la $a0, low_suffix_str
+    syscall
+    # printing the tag after the charge and maximum capacity
+
+step9_check_offline_suffix:
 	lw $t1, offline
 	beq $t1, $zero, step9_reprint
 	li $v0, 4

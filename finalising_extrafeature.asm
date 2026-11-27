@@ -1,5 +1,6 @@
 .data
 heading_str: .asciiz "=== ROVER POWER CONTROLLER v1.0 ===\n"
+low_battery_help_str: .asciiz "\nWhile the rover is online, type L n in the keyboard simulator and press Enter.\nUse a whole number from 1 to 100 for n. Low battery mode turns on when the charge is at or below n% of maximum capacity.\nType L 100 to turn it on immediately. Leave it disabled by skipping the L command.\n\n"
 welcome_str: .asciiz "\nRover online. Beginning telemetry.\n"
 charge_str: .asciiz ", IBC = "
 maxcharge_str: .asciiz ", MBC = "
@@ -109,6 +110,11 @@ main:
     # executing the MARS service four
     # printing the string whose address is in a0
 
+
+    # Print the optional low battery mode instructions before setup.
+    li $v0, 4
+    la $a0, low_battery_help_str
+    syscall
 
     # to read the power drain rate
     la $a0, drain_prompt_str

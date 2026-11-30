@@ -13,7 +13,7 @@ AI has helped us in the following ways:
 -Helped us to find and fix any bugs in stage 9 of our code. This includes checking the clock on every pass of the input loop, applying a command before the natural drain in the same second, skipping the drain in the second after an offline reset, and handling command lines that are too long.
 -Checked the finished program against the coursework specifications, which resulted in small fixes for bugs after stage 9. This includes correcting output messages so that they match the sample output exactly, removing an old status command, and making the traverse calculation safe for very large values of n.
 -Reviewed our low battery extra feature for bugs.
--Reviewed our automatic docking feather for bugs
+-Reviewed our automatic docking feature for bugs.
 
 All AI-assisted changes are recorded in our git commit history.
 
@@ -33,9 +33,9 @@ Feature 2 - Robustness checks
 -Very large values of n are handled without overflow.
 
 Feature 3 - Automatic docking
--"AD" in the code, sets a threshold of charge, in this program, it is fixed at 10% of MBC.
--When the rover is online and the charge falls below this threshold, Automatic Docking (AD) is activated automatically.
--If IBC is initially below 10% of MBC, AD is disabled for the entire session, and a message is printed to inform the user
+-The user can enable Automatic Docking (AD) with the A command. Its activation threshold is fixed at 10% of MBC.
+-After enabling, AD is activated automatically once the battery charge falls below the set threshold.
+-If IBC is initially below 10% of MBC, AD is disabled for the entire session, and a message is printed to inform the user.
 -When AD is activated, the rover stops moving and the natural battery drain is suspended for 5 seconds. A message is printed to indicate that automatic docking has started.
 -During this period, the rover recharges at a rate of 2 battery units per second, without exceeding MBC.
 -While docking is active, all work commands are rejected, but "R" and "Q" remain available.

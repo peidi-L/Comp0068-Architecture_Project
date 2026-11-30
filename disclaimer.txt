@@ -1,0 +1,32 @@
+Disclaimer
+COMP0068 MIPS32 Group Project
+Planetary Rover Power Management Simulator
+
+Part A - Use of generative AI
+Our team used generative AI (Claude Code) as an assistant in the making of this project.
+
+Stages 1 to 8 of the Rover program, which include the start-up configurations as well as the C, S, D, T, R, and Q commands, were designed and coded by the group without using generative AI.
+
+AI has helped us in the following ways:
+-Explained materials from lecture slides 6 to 10 and answered questions when we were confused or stuck on something.
+-Checked and corrected spelling mistakes in our comments.
+-Helped us to find and fix any bugs in stage 9 of our code. This includes checking the clock on every pass of the input loop, applying a command before the natural drain in the same second, skipping the drain in the second after an offline reset, and handling command lines that are too long.
+-Checked the finished program against the coursework specifications, which resulted in small fixes for bugs after stage 9. This includes correcting output messages so that they match the sample output exactly, removing an old status command, and making the traverse calculation safe for very large values of n.
+-Reviewed our low battery extra feature for bugs.
+
+All AI-assisted changes are recorded in our git commit history.
+
+An example of a request we made: Check for any spelling mistakes in Rover_finalising.asm, if there are any error or spelling mistakes tell me where they are and explain why they need to be fixed.
+
+Part B - Extra features
+Feature 1 - Low battery mode (command "L n")
+-"L n", with n from 1 to 100, sets a low battery level as a percentage of MBC. For example, with MBC = 20, "L 50" sets the low battery level to 10 units.
+-A value outside 1 to 100 is rejected with an error message.
+-When the rover is online and the charge is at or below that level, low battery mode turns on and the natural drain is halved, so the rover lasts longer.
+-For odd PDR values, consecutive low mode ticks alternate between rounding the half drain amount down and rounding it up. Reset and mode changes restart this phase.
+-While the mode is on, telemetry lines are tagged "-- LOW POWER --", and a message is printed when the mode turns on or off.
+-This feature is disabled by default, and the standard command prompt is unchanged. Without using L, the additional mode messages and telemetry tags do not appear.
+
+Feature 2 - Robustness checks
+-Start-up values are validated. A value that is not a positive integer will be rejected and another value will be asked for. On top of that, IBC may not exceed MBC.
+-Very large values of n are handled without overflow.

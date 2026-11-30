@@ -15,7 +15,7 @@ AI has helped us in the following ways:
 -Reviewed our low battery extra feature for bugs.
 -Reviewed our automatic docking feature for bugs.
 
-All AI-assisted changes are recorded in our git commit history.
+AI-assisted changes are recorded in our git commit history.
 
 An example of a request we made: Check for any spelling mistakes in Rover_finalising.asm, if there are any error or spelling mistakes tell me where they are and explain why they need to be fixed.
 

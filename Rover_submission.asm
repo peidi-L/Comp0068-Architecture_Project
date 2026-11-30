@@ -17,7 +17,6 @@
 
 .data
 heading_str: .asciiz "=== ROVER POWER CONTROLLER v1.0 ===\n"
-low_battery_help_str: .asciiz "\nWhile the rover is online, type L n in the keyboard simulator and press Enter.\nUse a whole number from 1 to 100 for n. Low battery mode turns on when the charge is at or below n% of maximum capacity.\nType L 100 to turn it on immediately. Leave it disabled by skipping the L command.\n\n"
 welcome_str: .asciiz "\nRover online. Beginning telemetry.\n"
 charge_str: .asciiz ", IBC = "
 maxcharge_str: .asciiz ", MBC = "
@@ -113,7 +112,6 @@ AD_elapsed: .word 0
 # counts the 5 charging seconds
 AD_charge_rate: .word 2
 # adds 2 battery units per charging second
-AD_help_str: .asciiz "While the rover is online, type A in the keyboard simulator and press Enter.\nAutomatic docking starts when the charge falls below 10% of maximum capacity.\nDocking pauses the drain and adds 2 units per second for 5 seconds.\nLeave it disabled by skipping the A command.\n\n"
 AD_on_str: .asciiz "Automatic Docking (AD) enabled.\n"
 AD_already_str: .asciiz "Automatic Docking (AD) is already enabled.\n"
 AD_lowIBC: .asciiz "\nInitial battery charge is below 10% of MBC.\nAutomatic Docking (AD) will not activate during this session.\n"
@@ -140,16 +138,6 @@ main:
     # executing the MARS service four
     # printing the string whose address is in a0
 
-
-    # Print the optional low battery mode instructions before setup.
-    li $v0, 4
-    la $a0, low_battery_help_str
-    syscall
-
-    # Print the optional automatic docking instructions before setup.
-    li $v0, 4
-    la $a0, AD_help_str
-    syscall
 
     # to read the power drain rate
     la $a0, drain_prompt_str

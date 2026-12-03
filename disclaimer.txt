@@ -14,6 +14,8 @@ AI has helped us in the following ways:
 -Checked the finished program against the coursework specifications, which resulted in small fixes for bugs after stage 9. This includes correcting output messages so that they match the sample output exactly, removing an old status command, and making the traverse calculation safe for very large values of n.
 -Reviewed our low battery extra feature for bugs.
 -Reviewed our automatic docking feature for bugs.
+-Reviewed our drilling and sample collection feature for bugs.
+-Helped in merging extra features together, editing the comments, and fixing bugs for the final submission.
 
 AI-assisted changes are recorded in our git commit history.
 
@@ -41,3 +43,13 @@ Feature 3 - Automatic docking
 -While docking is active, all work commands are rejected, but "R" and "Q" remain available.
 -After 5 seconds, AD ends automatically, the rover resumes normal operation and natural battery drain, and a completion message is printed.
 
+Feature 4 - Drilling and sample collection
+-The user can drill one sample using the X command. Each drill takes up two units of charge, and a message will appear showing how many samples are stored.
+-The rover can store up to five samples. When the storage is full, the X command will be rejected, a rejection message will appear and no charge is used.
+-Drilling is not allowed in low battery mode, and a message will appear to inform the user.
+-If the charge is 2 units or less, the rover goes offline in the same way as when a traverse has used up all the charge, and no sample will be collected.
+-The command U uploads all stored samples and displays the number of samples being uploaded while emptying the storage.
+-If no samples are stored, then a message will appear.
+-Both X and U are inactive while the rover is offline or during automatic docking.
+-Stored samples are kept after a reset (R).
+-The X and U commands are only accepted when they are typed in on their own.

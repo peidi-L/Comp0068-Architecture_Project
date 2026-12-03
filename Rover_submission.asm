@@ -15,6 +15,12 @@
 # Docking pauses the drain and adds 2 units per second for 5 seconds.
 # Leave it disabled by skipping the A command.
 
+# optional drilling and sample collection instructions
+# While the rover is online, type X in the keyboard simulator and press Enter to drill one sample.
+# Each drill uses 2 units of charge and the rover can store up to 5 samples.
+# Drilling is not allowed in low battery mode.
+# Type U and press Enter to upload the stored samples and empty the storage.
+
 .data
 heading_str: .asciiz "=== ROVER POWER CONTROLLER v1.0 ===\n"
 welcome_str: .asciiz "\nRover online. Beginning telemetry.\n"
@@ -93,6 +99,18 @@ low_mode: .word 0
 
 half_carry: .word 0
 # keeping track of half a unit when the drain rate is odd
+
+sample_count: .word 0
+# number of samples collected so far
+sample_capacity: .word 5
+# the most samples the rover can store
+drill_cost: .word 2
+# charge used by one drill
+drill_re_str: .asciiz "Sample collected: "
+drill_lb_str: .asciiz "Cannot drill in low battery mode.\n"
+drill_fs_str: .asciiz "Sample storage is full.\n"
+upload_str: .asciiz "Samples uploaded: "
+upload_empty_str: .asciiz "No samples to upload.\n"
 
 low_set_str: .asciiz "Low battery level set to "
 low_set_mid_str: .asciiz "% of MBC ("
@@ -429,6 +447,26 @@ check_online_command:
     j bad_command
 
 not_a:
+    # X drills one sample and takes no argument
+    li $t2, 88
+    # 88 is the ASCII code for the capital letter X
+    bne $t1, $t2, not_drill
+    lb $t3, 1($t0)
+    li $t2, 10
+    beq $t3, $t2, command_drill
+    j bad_command
+
+not_drill:
+    # U uploads the stored samples and takes no argument
+    li $t2, 85
+    # 85 is the ASCII code for the capital letter U
+    bne $t1, $t2, not_upload
+    lb $t3, 1($t0)
+    li $t2, 10
+    beq $t3, $t2, command_upload
+    j bad_command
+
+not_upload:
 
     #T = Traverse #Marina Contribution
     li $t2, 84
@@ -743,6 +781,90 @@ handle_dock:
     	li $a1, 2
     	jal recharge
     	j command_loop
+
+# drilling and sample collection commands
+command_drill:
+    lw $t0, low_mode
+    bne $t0, $zero, drill_lb_power
+    # drilling is not allowed in low battery mode
+
+    lw $t0, sample_count
+    lw $t1, sample_capacity
+    bge $t0, $t1, drill_fs
+    # the storage is already full
+
+    lw $t2, charge
+    lw $t3, drill_cost
+    bleu $t2, $t3, drill_fulled
+    # not enough charge left, so the rover goes offline
+
+    subu $t2, $t2, $t3
+    sw $t2, charge
+    addiu $t0, $t0, 1
+    sw $t0, sample_count
+
+    li $v0, 4
+    la $a0, drill_re_str
+    syscall
+
+    li $v0, 1
+    lw $a0, sample_count
+    syscall
+
+    li $v0, 4
+    la $a0, slash_str
+    syscall
+
+    li $v0, 1
+    lw $a0, sample_capacity
+    syscall
+
+    la $a0, newline_str
+    j drill_message
+
+drill_fulled:
+    sw $zero, charge
+    li $t1, 1
+    sw $t1, offline
+    la $a0, zerobattery
+    j drill_message
+
+drill_lb_power:
+    la $a0, drill_lb_str
+    j drill_message
+
+drill_fs:
+    la $a0, drill_fs_str
+    j drill_message
+
+command_upload:
+    lw $t0, sample_count
+    beq $t0, $zero, upload_empty
+
+    sw $zero, sample_count
+    li $v0, 4
+    la $a0, upload_str
+    syscall
+
+    li $v0, 1
+    move $a0, $t0
+    syscall
+
+    la $a0, newline_str
+    j upload_message
+
+upload_empty:
+    la $a0, upload_empty_str
+
+upload_message:
+    li $v0, 4
+    syscall
+    j command_loop
+
+drill_message:
+    li $v0, 4
+    syscall
+    j command_loop
 
 handle_low:
     sltiu $t1, $a0, 101

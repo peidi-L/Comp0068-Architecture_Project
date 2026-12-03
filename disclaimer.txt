@@ -33,6 +33,8 @@ Feature 1 - Low battery mode (command "L n")
 Feature 2 - Robustness checks
 -Start-up values are validated. A value that is not a positive integer will be rejected and another value will be asked for. On top of that, IBC may not exceed MBC.
 -Very large values of n are handled without overflow.
+-While a command is being typed, backspace removes the last character and the corrected line is shown again.
+-A command line longer than 62 characters is rejected as a whole instead of being cut short.
 
 Feature 3 - Automatic docking
 -The user can enable Automatic Docking (AD) with the A command. Its activation threshold is fixed at 10% of MBC.
@@ -41,9 +43,10 @@ Feature 3 - Automatic docking
 -When AD is activated, the rover stops moving and the natural battery drain is suspended for 5 seconds. A message is printed to indicate that automatic docking has started.
 -During this period, the rover recharges at a rate of 2 battery units per second, without exceeding MBC.
 -While docking is active, all work commands are rejected, but "R" and "Q" remain available.
+-Using "R" while docking is active cancels the docking and resets the charge to IBC.
 -After 5 seconds, AD ends automatically, the rover resumes normal operation and natural battery drain, and a completion message is printed.
 
-Feature 4 - Drilling and sample collection
+Feature 4 - Drilling and sample collection (commands "X" and "U")
 -The user can drill one sample using the X command. Each drill takes up two units of charge, and a message will appear showing how many samples are stored.
 -The rover can store up to five samples. When the storage is full, the X command will be rejected, a rejection message will appear and no charge is used.
 -Drilling is not allowed in low battery mode, and a message will appear to inform the user.

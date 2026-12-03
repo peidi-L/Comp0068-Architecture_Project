@@ -36,7 +36,7 @@ Feature 2 - Robustness checks
 -While a command is being typed, backspace removes the last character and the corrected line is shown again.
 -A command line longer than 62 characters is rejected as a whole instead of being cut short.
 
-Feature 3 - Automatic docking
+Feature 3 - Automatic docking (command "A")
 -The user can enable Automatic Docking (AD) with the A command. Its activation threshold is fixed at 10% of MBC.
 -After enabling, AD is activated automatically once the battery charge falls below the set threshold.
 -If IBC is initially below 10% of MBC, AD is disabled for the entire session, and a message is printed to inform the user.
